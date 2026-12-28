@@ -69,10 +69,13 @@ void on_chunk(int) {
 } // namespace
 
 bool mic_start() {
-    if (g_mic) return false;
+    if (g_mic || !audio_reserve()) return false;
 
     auto *mic = static_cast<Mic *>(pvPortMalloc(sizeof(Mic)));
-    if (!mic) return false;
+    if (!mic) {
+        audio_release();
+        return false;
+    }
     mic->dma_read = 0;
     mic->dc       = 0;
     mic->head     = 0;
@@ -81,6 +84,7 @@ bool mic_start() {
     mic->channel = gdma_reserve_channel();
     if (mic->channel < 0) {
         vPortFree(mic);
+        audio_release();
         return false;
     }
 
@@ -116,6 +120,7 @@ bool mic_start() {
         g_mic = nullptr;
         gdma_release_channel(mic->channel);
         vPortFree(mic);
+        audio_release();
         return false;
     }
 
@@ -133,6 +138,7 @@ void mic_stop() {
     vTaskDelay(1); // a transfer under way still writes to the buffer
     gdma_release_channel(mic->channel);
     vPortFree(mic);
+    audio_release();
 }
 
 bool mic_read(uint8_t *out, const size_t count, uint32_t *position) {
