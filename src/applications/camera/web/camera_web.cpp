@@ -20,6 +20,7 @@
 #include "app/onvif.h"
 #include "app/ota.h"
 #include "app/main_task.h"
+#include "app/power.h"
 #include "app/version.h"
 #include "hardware/wdt.h"
 #include "wifi/ap.h"
@@ -165,8 +166,8 @@ static void serve_settings_get(__unused const http_request_t *request, http_resp
 
 // Replaces g_config with the body, stores it, and tells the main task.
 static void serve_settings_post(const http_request_t *request, http_response_t *response, __unused void *user) {
-    if (ota_active()) {
-        respond_error(response, 503, "a firmware update is running");
+    if (ota_active() || power_off_active()) {
+        respond_error(response, 503, "a firmware update or a power off is running");
         return;
     }
 
@@ -353,8 +354,8 @@ static void set_config(const Config &config) {
 // On success it stores the station config, answers with the new address, and only then takes the
 // access point down. On failure the old config comes back and nothing is stored.
 static void serve_setup(const http_request_t *request, http_response_t *response, __unused void *user) {
-    if (ota_active()) {
-        respond_error(response, 503, "a firmware update is running");
+    if (ota_active() || power_off_active()) {
+        respond_error(response, 503, "a firmware update or a power off is running");
         return;
     }
 
@@ -489,6 +490,23 @@ static void serve_system_reboot(__unused const http_request_t *request, http_res
     taskEXIT_CRITICAL();
 }
 
+#ifdef KEY_PWR_PIN
+static void serve_system_poweroff(__unused const http_request_t *request, http_response_t *response,
+                                  __unused void *user) {
+    if (ota_active()) {
+        respond_error(response, 503, "a firmware update is running");
+        return;
+    }
+
+    http_response_set_status(response, 200);
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, "{\"success\": true}");
+    vTaskDelay(pdMS_TO_TICKS(500));
+
+    power_off();
+}
+#endif // KEY_PWR_PIN
+
 static void serve_system_reset(__unused const http_request_t *request, http_response_t *response, __unused void *user) {
     const auto success = config_reset() == 0;
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -519,6 +537,9 @@ void camera_web_start() {
         {"POST", "/reboot", serve_system_reboot, nullptr},
         {"POST", "/reset", serve_system_reset, nullptr},
         {"PUT", "/ota", ota_service, nullptr},
+#ifdef KEY_PWR_PIN
+        {"PUT", "/poweroff", serve_system_poweroff, nullptr},
+#endif
 #ifdef CAMERA_I2C
         // camera stream
         {"GET", "/stream", serve_stream, nullptr},

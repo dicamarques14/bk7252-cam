@@ -7,6 +7,7 @@
     let info = null;
     let rebootMessage = null;
     let resetMessage = null;
+    let powerOffMessage = null;
     let updateFile = null;
     let updateMessage = null;
     let updating = false;
@@ -54,6 +55,19 @@
         } catch (err) {
             console.error(err.message);
             rebootMessage = `Error: ${err.message}`;
+        }
+    };
+    const handlePowerOff = async () => {
+        if (!confirm("Power off? Only the power key on the camera turns it on again.")) return;
+
+        powerOffMessage = null;
+        try {
+            const response = await fetch("/poweroff", {method: "PUT"});
+            if (!response.ok) throw new Error(await response.text());
+            powerOffMessage = "Powering off...";
+        } catch (err) {
+            console.error(err.message);
+            powerOffMessage = `Error: ${err.message}`;
         }
     };
     const handleReset = async () => {
@@ -122,6 +136,13 @@
     <button on:click={handleReboot}>Reboot</button>
     {#if rebootMessage}
         <span>{rebootMessage}</span>
+    {/if}
+</div>
+
+<div class="group">
+    <button on:click={handlePowerOff}>Power off</button>
+    {#if powerOffMessage}
+        <span>{powerOffMessage}</span>
     {/if}
 </div>
 

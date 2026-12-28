@@ -15,6 +15,7 @@
 #include "utils/crc32.h"
 
 #include "app/camera_source.h"
+#include "app/power.h"
 
 // The raw flash offset a package has to end before. A board that supports updates sets it in board.h.
 #ifndef OTA_DOWNLOAD_END
@@ -281,11 +282,11 @@ void ota_service(const http_request_t *request, http_response_t *response, __unu
     }
 
     taskENTER_CRITICAL();
-    const bool claimed = !g_active;
-    g_active           = true;
+    const bool claimed = !g_active && !power_off_active();
+    if (claimed) g_active = true;
     taskEXIT_CRITICAL();
     if (!claimed) {
-        respond(response, {503, "an update is already running"});
+        respond(response, {503, "an update or a power off is already running"});
         return;
     }
 

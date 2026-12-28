@@ -10,7 +10,8 @@ Connect to it and open <http://192.168.4.1/> in a browser. The page has three ta
   it should join (on/off, name and password), the telnet console and the LED. The camera's MAC
   address is shown here.
 - **Camera** — live video.
-- **System** — firmware version, reboot, reset the settings, firmware update.
+- **System** — firmware version, reboot, reset the settings, firmware update, power off on boards with a power
+  button. Holding that button for 3 seconds also switches the camera off; the next press switches it on.
 
 The video is also served over RTSP at `rtsp://<camera address>/`, carried over TCP or UDP, for
 example `ffplay rtsp://192.168.4.1/`. Several viewers can watch at the same time, for example a

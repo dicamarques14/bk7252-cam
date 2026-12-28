@@ -16,6 +16,10 @@
 #define KEY_PWR_PIN             (5)
 #define KEY_MODE_PIN            (13)
 
+// The stock firmware powers VDDRAM from its start and never turns it off. It is probably what keeps the
+// board on when it runs from the battery, so it is held here too.
+#define VDDRAM_HOLD_VOLT SCTRL_VDDRAM_3V3
+
 // Raw flash offset. The RF calibration of this unit begins here, inside the bootloader's `download` partition, so a
 // firmware update has to end before it.
 #define OTA_DOWNLOAD_END (0x1FD000)
