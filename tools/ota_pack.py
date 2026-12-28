@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Pack a flat application binary for the A9_CUS2 vendor bootloader and optionally send it over WiFi.
+"""Pack a flat application binary for the vendor bootloader of A9_CUS2 or XY_SA_V1_6 and optionally send it over WiFi.
 
 Needs: pip install pycryptodome
 
   tools/ota_pack.py build/src/applications/camera/camera.bin
   tools/ota_pack.py build/src/applications/camera/camera.bin --upload http://192.168.4.1
+  tools/ota_pack.py --board XY_SA_V1_6 build/src/applications/camera/camera.bin
 
-Use the flat .bin, not the *_crc.bin. The format is in docs/vendor_ota.md; the limits below are those of
-the bootloader on this board, whose `download` partition starts at 0x132000.
+Use the flat .bin, not the *_crc.bin. The format is in docs/vendor_ota.md and is the same for both boards.
 """
 import argparse
 import http.client
@@ -25,8 +25,8 @@ IV = b"0123456789ABCDEF"
 
 HEADER_SIZE = 0x60
 ALGO_AES256 = 2
-# The partition is 0xCC000 long, but its last sector is the RF calibration.
-PACKAGE_MAX = 0xCB000
+# From the start of `download` to the RF calibration, which lies inside the partition.
+PACKAGE_MAX = {"A9_CUS2": 0xCB000, "XY_SA_V1_6": 0x9E000}
 
 APP_START, APP_END = 0x10000, 0x120000
 
@@ -58,12 +58,12 @@ def check_image(raw):
         raise ValueError(f"not an application for flash 0x10000: the word at 0x20 is 0x{entry:08x}")
 
 
-def pack(raw, version, timestamp):
+def pack(raw, version, timestamp, package_max):
     check_image(raw)
     # Whole flash blocks, so the bootloader writes nothing past raw_size.
     raw += b"\xff" * (-len(raw) % 32)
-    if HEADER_SIZE + len(raw) > PACKAGE_MAX:
-        raise ValueError(f"the image does not fit: {len(raw)} bytes, at most {PACKAGE_MAX - HEADER_SIZE}")
+    if HEADER_SIZE + len(raw) > package_max:
+        raise ValueError(f"the image does not fit: {len(raw)} bytes, at most {package_max - HEADER_SIZE}")
 
     body = AES.new(KEY, AES.MODE_CBC, IV).encrypt(raw)
     header = struct.pack(
@@ -93,6 +93,7 @@ def upload(package, url):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("image", help="flat application binary, camera.bin")
+    parser.add_argument("--board", choices=PACKAGE_MAX, default="A9_CUS2", help="sets the size limit")
     parser.add_argument("-o", "--output", help="package file (default: the image name with .rbl)")
     parser.add_argument("--version", default="bk7252-cam", help="version text in the header, up to 23 characters")
     parser.add_argument("--upload", metavar="URL", help="send the package to the camera, e.g. http://192.168.4.1")
@@ -101,18 +102,19 @@ def main():
     if not args.version.isascii() or len(args.version) > 23:
         parser.error("--version takes up to 23 ASCII characters")
 
+    package_max = PACKAGE_MAX[args.board]
     with open(args.image, "rb") as file:
         raw = file.read()
     try:
         # The time makes every package differ from the installed one, which the bootloader requires.
-        package = pack(raw, args.version, int(time.time()))
+        package = pack(raw, args.version, int(time.time()), package_max)
     except ValueError as error:
         sys.exit(f"{args.image}: {error}")
 
     output = args.output or os.path.splitext(args.image)[0] + ".rbl"
     with open(output, "wb") as file:
         file.write(package)
-    print(f"{output}: {len(package)} bytes of at most {PACKAGE_MAX}")
+    print(f"{output}: {len(package)} bytes of at most {package_max}")
 
     if args.upload:
         try:

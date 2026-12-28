@@ -134,7 +134,7 @@ Common rejections:
 
 ---
 
-## WiFi OTA (`A9_CUS2` bootloader)
+## WiFi OTA (`A9_CUS2` and `XY_SA_V1_6` bootloaders)
 
 The bootloader on `A9_CUS2-V1.0` is an older build of the same family (RT-Thread OTA 0.2.4, console text
 `V(0.1.1)`). It takes the package format above, with these differences:
@@ -151,6 +151,11 @@ The bootloader on `A9_CUS2-V1.0` is an older build of the same family (RT-Thread
 - After a successful install only the first sector of `download` is erased. After a failed check the package
   stays; the firmware removes it at boot.
 - When power is lost during an install, the next boot starts the install again.
+
+`XY_SA_V1_6` has another build of this bootloader (console text `BK7251_1.0.8`) with the same behaviour. There,
+`download` is at physical `0x142000`, length `0xBC000`, its table entry at logical `0xD4DC`, and the RF
+calibration is inside it at `0x1E0000`, so a package may use only `0x9E000` bytes
+(`tools/ota_pack.py --board XY_SA_V1_6`).
 
 `tools/ota_pack.py` makes the package and can send it to `PUT /ota` on the camera (`src/applications/camera/ota.cpp`).
 There is no rollback: a package that is valid but does not run needs a UART flash.

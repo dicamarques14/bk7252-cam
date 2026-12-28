@@ -11,22 +11,33 @@
 #include "board.h"
 #include "hardware/flash.h"
 #include "hardware/wdt.h"
+#include "platform/flash_kv.h"
 #include "utils/crc32.h"
 
 #include "app/camera_source.h"
 #include "app/power.h"
 
+// The flash layout of the vendor bootloader. A board can set another one in board.h; these are for A9_CUS2.
+#ifndef OTA_DOWNLOAD_ADDR
+#define OTA_DOWNLOAD_ADDR           0x132000
+#define OTA_DOWNLOAD_PARTITION_SIZE 0x0CC000
+#define OTA_RF_CALIBRATION_ADDR     0x1FD000
+#define OTA_DOWNLOAD_ENTRY_ADDR     0x00D2CC
+#endif
+
 namespace {
 
-// Raw flash offsets. The partition table gives `download` 0xCC000 bytes, but the last sector of that is the
-// RF calibration of this unit, so the space ends before it.
-constexpr uint32_t DOWNLOAD_ADDR  = 0x132000;
-constexpr uint32_t DOWNLOAD_SIZE  = 0x0CB000;
-constexpr uint32_t RF_CALIBRATION = 0x1FD000;
-static_assert(DOWNLOAD_ADDR + DOWNLOAD_SIZE == RF_CALIBRATION);
+// Raw flash offsets of the `download` partition. An update may use it only up to the RF calibration of the
+// unit, which lies inside.
+constexpr uint32_t DOWNLOAD_ADDR           = OTA_DOWNLOAD_ADDR;
+constexpr uint32_t DOWNLOAD_PARTITION_SIZE = OTA_DOWNLOAD_PARTITION_SIZE;
+constexpr uint32_t DOWNLOAD_SIZE           = OTA_RF_CALIBRATION_ADDR - DOWNLOAD_ADDR;
+static_assert(OTA_RF_CALIBRATION_ADDR > DOWNLOAD_ADDR && DOWNLOAD_SIZE < DOWNLOAD_PARTITION_SIZE);
+static_assert(DOWNLOAD_ADDR % FLASH_SECTOR_SIZE == 0 && DOWNLOAD_SIZE % FLASH_SECTOR_SIZE == 0);
+static_assert(FLASH_KV_ADDR + FLASH_KV_SIZE <= DOWNLOAD_ADDR || FLASH_KV_ADDR >= OTA_RF_CALIBRATION_ADDR);
 
 // Logical offsets, with the CRC bytes left out: the bootloader's `download` entry and the app's header.
-constexpr uint32_t DOWNLOAD_ENTRY_ADDR = 0x00D2CC;
+constexpr uint32_t DOWNLOAD_ENTRY_ADDR = OTA_DOWNLOAD_ENTRY_ADDR;
 constexpr uint32_t APP_HEADER_ADDR     = 0x11FFA0;
 
 constexpr uint16_t ALGO_AES256 = 2;
@@ -71,7 +82,7 @@ constexpr PartitionEntry DOWNLOAD_ENTRY = {
     .name   = "download",
     .device = "beken_onchip",
     .offset = DOWNLOAD_ADDR,
-    .size   = 0xCC000,
+    .size   = DOWNLOAD_PARTITION_SIZE,
 };
 
 struct Result {
