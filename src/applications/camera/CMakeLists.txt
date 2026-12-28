@@ -9,6 +9,8 @@ add_executable(
         keys.cpp
         status_led.cpp
         ir_led.cpp
+        white_led.cpp
+        motors.cpp
         battery.cpp
         power.cpp
         mic.cpp

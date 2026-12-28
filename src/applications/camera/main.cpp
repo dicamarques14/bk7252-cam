@@ -5,6 +5,7 @@
 #include "platform/stdio.h"
 #include "platform/panic.h"
 #include "hardware/deep_sleep.h"
+#include "hardware/gpio.h"
 #include "hardware/sctrl.h"
 #include "hardware/wdt.h"
 #include "hardware/random.h"
@@ -14,7 +15,9 @@
 #include "app/main_task.h"
 #include "app/ir_led.h"
 #include "app/keys.h"
+#include "app/motors.h"
 #include "app/status_led.h"
+#include "app/white_led.h"
 #include "shell_handlers.h"
 #include "app/version.h"
 
@@ -97,6 +100,10 @@ int main() {
     sctrl_vddram_enable(VDDRAM_HOLD_VOLT);
 #endif
     ir_led_init();
+    white_led_init();
+#ifdef LIGHT_SENSOR_PIN
+    gpio_config(LIGHT_SENSOR_PIN, GPIO_IN);
+#endif
 
     busy_wait_ms(10);
 
@@ -120,6 +127,7 @@ int main() {
     main_task_start();
     status_led_start();
     keys_start();
+    motors_start();
 
     // clang-format off
     xTaskCreateStatic(

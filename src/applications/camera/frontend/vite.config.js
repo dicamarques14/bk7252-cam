@@ -46,11 +46,24 @@ const response_stats = () => {
     return {
         sensor: 'hi704',
         running: true,
+        ...response_controls,
         camera_frames: Math.floor(elapsed_ms / 100),
         camera_lost: 0,
         frame_bytes: 38000 + Math.floor(Math.random() * 6000),
         viewers,
     }
+}
+
+const response_controls = {
+    ir: false,
+    light: false,
+    dark: false,
+    motors: {
+        moving: false,
+        pan: {position: 0, range: 508, zeroed: false},
+        tilt: {position: 0, range: 128, zeroed: false},
+    },
+    speaker: true,
 }
 
 const response_scan = {
@@ -91,6 +104,37 @@ const mockDevice = () => ({
             res.setHeader("Content-Type", "application/json")
             res.end(JSON.stringify(response_stats()))
         })
+
+        for (const name of ["ir", "light"]) {
+            server.middlewares.use(`/${name}`, (req, res, next) => {
+                if (req.method !== "PUT") return next()
+
+                response_controls[name] = req.url.endsWith("on=1")
+                res.setHeader("Content-Type", "application/json")
+                res.end(JSON.stringify({[name]: response_controls[name]}))
+            })
+        }
+
+        server.middlewares.use("/motor", (req, res, next) => {
+            if (req.method !== "PUT") return next()
+
+            const {motors} = response_controls
+            const [key, value] = req.url.split("?")[1].split("=")
+            if (key === "zero") Object.assign(motors[value], {position: 0, zeroed: true})
+            else if (key !== "stop") motors[key].position += Number(value)
+            res.setHeader("Content-Type", "application/json")
+            res.end(JSON.stringify(motors))
+        })
+
+        for (const path of ["/beep", "/sound"]) {
+            server.middlewares.use(path, (req, res, next) => {
+                if (req.method !== "PUT") return next()
+
+                req.resume()
+                res.setHeader("Content-Type", "application/json")
+                setTimeout(() => res.end(JSON.stringify({success: true})), 1000)
+            })
+        }
 
         server.middlewares.use("/settings.json", (req, res) => {
             res.setHeader("Content-Type", "application/json")
