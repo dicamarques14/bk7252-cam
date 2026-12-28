@@ -3,6 +3,8 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "FreeRTOS.h"
 #include "task.h"
@@ -19,7 +21,10 @@
 #include "app/config_json.h"
 #include "app/onvif.h"
 #include "app/main_task.h"
+#include "app/motors.h"
 #include "app/version.h"
+#include "app/white_led.h"
+#include "hardware/gpio.h"
 #include "hardware/wdt.h"
 #include "wifi/ap.h"
 #include "wifi/scan.h"
@@ -298,6 +303,83 @@ static QuotedText quoted_or_null(const char *value) {
     return out;
 }
 
+#ifdef WHITE_LED_PIN
+#define LIGHT_STATE (white_led_is_on() ? "true" : "false")
+
+// PUT /light?on=1 or /light?on=0
+static void serve_light(const http_request_t *request, http_response_t *response, __unused void *user) {
+    const bool on = strcmp(request->query, "on=1") == 0;
+    if (!on && strcmp(request->query, "on=0") != 0) {
+        respond_error(response, 400, "on=0 or on=1 expected");
+        return;
+    }
+    white_led_set(on);
+
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, on ? "{\"light\": true}" : "{\"light\": false}");
+}
+#else
+#define LIGHT_STATE "null"
+#endif // WHITE_LED_PIN
+
+#ifdef LIGHT_SENSOR_PIN
+#define DARK_STATE (gpio_get(LIGHT_SENSOR_PIN) ? "true" : "false")
+#else
+#define DARK_STATE "null"
+#endif // LIGHT_SENSOR_PIN
+
+// The state of the motors as a JSON object, or "null" on a board without them.
+struct MotorsText {
+    char text[176];
+};
+
+static MotorsText format_motors() {
+    MotorsText out;
+#ifdef MOTOR_PAN_PINS
+    const MotorState state = motor_state();
+    const auto      &pan   = state.axes[static_cast<int>(MotorAxis::Pan)];
+    const auto      &tilt  = state.axes[static_cast<int>(MotorAxis::Tilt)];
+    snprintf(out.text, sizeof(out.text),
+             "{\"moving\": %s, \"pan\": {\"position\": %d, \"range\": %d, \"zeroed\": %s}, "
+             "\"tilt\": {\"position\": %d, \"range\": %d, \"zeroed\": %s}}",
+             state.moving ? "true" : "false", pan.position, pan.range, pan.zeroed ? "true" : "false", tilt.position,
+             tilt.range, tilt.zeroed ? "true" : "false");
+#else
+    snprintf(out.text, sizeof(out.text), "null");
+#endif
+    return out;
+}
+
+#ifdef MOTOR_PAN_PINS
+// PUT /motor?pan=N or ?tilt=N moves by N cycles, negative for the other way; ?stop=1 stops; ?zero=pan or ?zero=tilt
+// declares the present position to be the end stop on the negative side. Answers without waiting for the move.
+static void serve_motor(const http_request_t *request, http_response_t *response, __unused void *user) {
+    const char *query = request->query;
+
+    if (strcmp(query, "stop=1") == 0) {
+        motor_stop();
+    } else if (strcmp(query, "zero=pan") == 0 || strcmp(query, "zero=tilt") == 0) {
+        if (!motor_set_zero(strcmp(query, "zero=pan") == 0 ? MotorAxis::Pan : MotorAxis::Tilt)) {
+            respond_error(response, 503, "a motor is moving");
+            return;
+        }
+    } else {
+        const bool  pan   = strncmp(query, "pan=", 4) == 0;
+        const char *value = pan ? query + 4 : strncmp(query, "tilt=", 5) == 0 ? query + 5 : "";
+        char       *end;
+        const long  cycles = strtol(value, &end, 10);
+        if (end == value || *end != '\0') {
+            respond_error(response, 400, "pan=N, tilt=N, stop=1, zero=pan or zero=tilt expected");
+            return;
+        }
+        motor_move(pan ? MotorAxis::Pan : MotorAxis::Tilt, static_cast<int>(cycles));
+    }
+
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, format_motors().text);
+}
+#endif // MOTOR_PAN_PINS
+
 // Who holds the camera and how the stream goes. The counts are since the camera was opened.
 static void serve_stats(__unused const http_request_t *request, http_response_t *response, __unused void *user) {
     ViewerInfo   viewers[CAMERA_VIEWERS_MAX];
@@ -308,12 +390,13 @@ static void serve_stats(__unused const http_request_t *request, http_response_t 
     camera_stats_t stats;
     camera_get_stats(&stats);
 
-    char   buf[640];
+    char   buf[896];
     size_t used = static_cast<size_t>(
         snprintf(buf, sizeof(buf),
-                 "{\"sensor\": %s, \"running\": %s, \"camera_frames\": %lu, \"camera_lost\": %lu, "
-                 "\"frame_bytes\": %lu, \"viewers\": [",
-                 quoted_or_null(camera_source_sensor()).text, running ? "true" : "false",
+                 "{\"sensor\": %s, \"running\": %s, \"light\": %s, \"dark\": %s, \"motors\": %s, "
+                 "\"camera_frames\": %lu, \"camera_lost\": %lu, \"frame_bytes\": %lu, \"viewers\": [",
+                 quoted_or_null(camera_source_sensor()).text, running ? "true" : "false", LIGHT_STATE,
+                 DARK_STATE, format_motors().text,
                  static_cast<unsigned long>(stats.frames), static_cast<unsigned long>(stats.frames_lost),
                  static_cast<unsigned long>(stats.last_frame_bytes)));
 
@@ -512,6 +595,13 @@ void camera_web_start() {
         {"GET", "/stream", serve_stream, nullptr},
         {"GET", "/stats.json", serve_stats, nullptr},
         {"GET", "/snapshot.jpg", serve_snapshot, nullptr},
+        // A PUT for the light and the motors, because a browser lets any web page send a POST here.
+#ifdef WHITE_LED_PIN
+        {"PUT", "/light", serve_light, nullptr},
+#endif
+#ifdef MOTOR_PAN_PINS
+        {"PUT", "/motor", serve_motor, nullptr},
+#endif
         // onvif
         {"POST", "/onvif/device_service", onvif_service, nullptr},
         {"POST", "/onvif/media_service", onvif_service, nullptr},
@@ -522,7 +612,7 @@ void camera_web_start() {
     constexpr http_server_config_t config = {
         .port        = HTTP_PORT,
         .workers     = HTTP_WORKERS,
-        .stack_words = (configMINIMAL_STACK_SIZE * 6),
+        .stack_words = (configMINIMAL_STACK_SIZE * 8),
         .handler     = http_default_handler,
         .user        = const_cast<http_route_t *>(routes),
     };

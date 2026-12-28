@@ -14,7 +14,9 @@
 
 #include "app/main_task.h"
 #include "app/keys.h"
+#include "app/motors.h"
 #include "app/status_led.h"
+#include "app/white_led.h"
 #include "shell_handlers.h"
 #include "app/version.h"
 
@@ -110,6 +112,10 @@ int main() {
     sctrl_init();
     // DPLL at 160 MHz, AHB at 80 MHz. Runs from flash, so the bus clock may change here.
     sctrl_set_cpu_freq_hz(CPU_FREQ_160_MHZ);
+    white_led_init();
+#ifdef LIGHT_SENSOR_PIN
+    gpio_config(LIGHT_SENSOR_PIN, GPIO_IN);
+#endif
 
     busy_wait_ms(10);
 
@@ -133,6 +139,7 @@ int main() {
     main_task_start();
     status_led_start();
     keys_start();
+    motors_start();
 
     // clang-format off
     xTaskCreateStatic(

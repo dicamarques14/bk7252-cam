@@ -9,7 +9,8 @@ Connect to it and open <http://192.168.4.1/> in a browser. The page has three ta
 - **Settings** (opens first) — the camera name, its own network (on/off and name), the Wi-Fi network
   it should join (on/off, name and password), the telnet console and the LED. The camera's MAC
   address is shown here.
-- **Camera** — live video.
+- **Camera** — live video, and controls for what the board has: white light, pan and tilt motors, light
+  sensor.
 - **System** — firmware version, reboot, reset the settings.
 
 The video is also served over RTSP at `rtsp://<camera address>/`, carried over TCP or UDP, for
@@ -79,8 +80,11 @@ disconnect the two-wire plug of the lamp base from `5V` / `GND` on the board, an
 5 V supply there. The console is on the `DEBUG` holes: `G` is GND, `T` goes to RX of the adapter and `R`
 to TX.
 
-Only the video works on this board so far. The motors, the lights, the light sensor, the speaker and the SD
-card are not supported.
+- **Motors:** the position is not known after a start. Press "-" until the picture stops moving, then
+  "Set zero", for pan and for tilt. From then on the camera stays inside its travel. Until then every
+  move is short.
+- **Light sensor:** shown as dark or bright. It does not switch the light.
+- The IR light, the speaker and the SD card are not supported.
 
 ### Going back to the factory firmware
 

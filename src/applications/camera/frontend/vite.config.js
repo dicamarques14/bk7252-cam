@@ -46,11 +46,22 @@ const response_stats = () => {
     return {
         sensor: 'hi704',
         running: true,
+        ...response_controls,
         camera_frames: Math.floor(elapsed_ms / 100),
         camera_lost: 0,
         frame_bytes: 38000 + Math.floor(Math.random() * 6000),
         viewers,
     }
+}
+
+const response_controls = {
+    light: false,
+    dark: false,
+    motors: {
+        moving: false,
+        pan: {position: 0, range: 508, zeroed: false},
+        tilt: {position: 0, range: 128, zeroed: false},
+    },
 }
 
 const response_scan = {
@@ -90,6 +101,25 @@ const mockDevice = () => ({
         server.middlewares.use("/stats.json", (req, res) => {
             res.setHeader("Content-Type", "application/json")
             res.end(JSON.stringify(response_stats()))
+        })
+
+        server.middlewares.use("/light", (req, res, next) => {
+            if (req.method !== "PUT") return next()
+
+            response_controls.light = req.url.endsWith("on=1")
+            res.setHeader("Content-Type", "application/json")
+            res.end(JSON.stringify({light: response_controls.light}))
+        })
+
+        server.middlewares.use("/motor", (req, res, next) => {
+            if (req.method !== "PUT") return next()
+
+            const {motors} = response_controls
+            const [key, value] = req.url.split("?")[1].split("=")
+            if (key === "zero") Object.assign(motors[value], {position: 0, zeroed: true})
+            else if (key !== "stop") motors[key].position += Number(value)
+            res.setHeader("Content-Type", "application/json")
+            res.end(JSON.stringify(motors))
         })
 
         server.middlewares.use("/settings.json", (req, res) => {

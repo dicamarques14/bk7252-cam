@@ -1,5 +1,8 @@
 #include "shell_handlers.h"
 #include <stdio.h>
+#include <string.h>
+
+#include "board.h"
 
 #include "shell/commands_common.h"
 #include "shell/commands_platform.h"
@@ -8,10 +11,13 @@
 #include "shell/commands_wifi.h"
 #include "shell/commands_telnet.h"
 #include "shell/commands_flash_kv.h"
+#include "shell/Parser.h"
 #include "shell/Shell.h"
 #include "app/config.h"
 #include "app/main_task.h"
+#include "app/motors.h"
 #include "app/version.h"
+#include "app/white_led.h"
 
 
 static int help(__unused int intc, __unused const char *argv[]) {
@@ -35,6 +41,60 @@ static int command_config_reset(__unused int argc, __unused const char *argv[]) 
     printf("config reset, MAC: %02x:%02x:%02x:%02x:%02x:%02x\r\n", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
     return 0;
 }
+
+#ifdef MOTOR_PAN_PINS
+static int command_motor(const int argc, const char *argv[]) {
+    static constexpr const char *names[MOTOR_AXES] = {"pan", "tilt"};
+
+    if (argc == 1) {
+        const MotorState state = motor_state();
+        for (int i = 0; i < MOTOR_AXES; i++) {
+            printf("%s: %d, travel %d, %s\r\n", names[i], state.axes[i].position, state.axes[i].range,
+                   state.axes[i].zeroed ? "zeroed" : "not zeroed");
+        }
+        printf("%s\r\n", state.moving ? "moving" : "idle");
+        return 0;
+    }
+    if (argc == 2 && strcmp(argv[1], "stop") == 0) {
+        motor_stop();
+        return 0;
+    }
+
+    const bool zero = argc == 3 && strcmp(argv[1], "zero") == 0;
+    for (int i = 0; i < MOTOR_AXES && argc == 3; i++) {
+        if (strcmp(argv[zero ? 2 : 1], names[i]) != 0) continue;
+
+        const auto axis = static_cast<MotorAxis>(i);
+        if (zero) {
+            if (motor_set_zero(axis)) return 0;
+            printf("a motor is moving\r\n");
+            return 1;
+        }
+        const auto cycles = take_int(argv[2]);
+        if (cycles.is_err()) break;
+        motor_move(axis, cycles.r);
+        return 0;
+    }
+
+    printf("Usage: motor [stop | zero pan|tilt | pan|tilt <cycles>]\r\n");
+    return 1;
+}
+#endif // MOTOR_PAN_PINS
+
+#ifdef WHITE_LED_PIN
+static int command_light(const int argc, const char *argv[]) {
+    if (argc == 2 && strcmp(argv[1], "on") == 0) {
+        white_led_set(true);
+    } else if (argc == 2 && strcmp(argv[1], "off") == 0) {
+        white_led_set(false);
+    } else if (argc != 1) {
+        printf("Usage: light [on|off]\r\n");
+        return 1;
+    }
+    printf("light: %s\r\n", white_led_is_on() ? "on" : "off");
+    return 0;
+}
+#endif // WHITE_LED_PIN
 
 const Shell::Handler shell_handlers[] = {
     {"help", help, "list the commands"},
@@ -60,6 +120,12 @@ const Shell::Handler shell_handlers[] = {
     {"i2c", command_i2c, "I2C control; see i2c --help"},
     {"gpio", command_gpio, "GPIO control; run gpio for usage"},
     {"cpu_speed", command_cpu_speed, nullptr},
+#ifdef MOTOR_PAN_PINS
+    {"motor", command_motor, "pan and tilt: [stop | zero pan|tilt | pan|tilt <cycles>]"},
+#endif
+#ifdef WHITE_LED_PIN
+    {"light", command_light, "white light: [on|off]"},
+#endif
     // required at the end
     {nullptr, nullptr, nullptr},
 };

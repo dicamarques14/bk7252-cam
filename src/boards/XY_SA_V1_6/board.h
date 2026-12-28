@@ -1,8 +1,8 @@
 #pragma once
 
 // Board print: XY-SA_V1.6 (lightbulb pan/tilt camera)
-// UART2, Camera: GC0329 on I2C1, IR flashlight, 1 button, 1 LED. Pins taken from the stock firmware.
-// The motors, the white LEDs, the light sensor and the speaker have no driver yet; their outputs are held low.
+// UART2, Camera: GC0329 on I2C1, IR flashlight, white LEDs, light sensor, 2 steppers, 1 button,
+// 1 LED. Pins taken from the stock firmware. The speaker has no driver yet; its amplifier is held off.
 
 #define BOARD_SOC_CHIP bk7221u
 
@@ -23,8 +23,20 @@
 // The stock firmware switches P6 together with P7. Here P6 stays low.
 #define FLASHLIGHT_PIN          (7)
 #define FLASHLIGHT_PIN_INVERTED (0)
+#define WHITE_LED_PIN           (23)
+#define WHITE_LED_PIN_INVERTED  (0)
+// Light sensor, a digital input without a pull, as in the stock firmware. 1 = dark.
+#define LIGHT_SENSOR_PIN        (22)
 // No KEY_PWR_PIN: the board has no power key.
 #define KEY_MODE_PIN            (19)
+
+// Steppers behind the ULN2803: the coils in the order of the positive direction, and the travel in cycles of eight
+// half-steps.
+#define MOTOR_PAN_PINS   {2, 4, 3, 5}
+#define MOTOR_PAN_RANGE  (508)
+#define MOTOR_TILT_PINS  {26, 24, 18, 15}
+// The end stop was measured at 124 on one board; the firmware keeps 4 cycles clear of this value.
+#define MOTOR_TILT_RANGE (128)
 
 #define CAMERA_POWER_METHOD      "VDDRAM"
 #define CAMERA_POWER_VDDRAM_VOLT SCTRL_VDDRAM_3V3

@@ -14,6 +14,8 @@
     let last = null; // the previous sample of the camera frames, for the rate
 
     let copyMessage = null;
+    let lightMessage = null;
+    let motorMessage = null;
 
     const onStreamError = () => {
         streamFailed = true;
@@ -40,6 +42,40 @@
             last = stats.running ? {frames: stats.camera_frames, time: now} : null;
         } catch (err) {
             console.error(err.message);
+        }
+    };
+
+    const put = async (url, body) => {
+        const response = await fetch(url, {method: "PUT", body});
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+    };
+
+    const toggleLight = async () => {
+        lightMessage = null;
+        try {
+            const {light} = await put(`/light?on=${stats.light ? 0 : 1}`);
+            stats = {...stats, light};
+        } catch (err) {
+            console.error(err.message);
+            lightMessage = `Error: ${err.message}`;
+        }
+    };
+
+    const motor = async (query) => {
+        motorMessage = null;
+        try {
+            const motors = await put(`/motor?${query}`);
+            stats = {...stats, motors};
+        } catch (err) {
+            console.error(err.message);
+            motorMessage = `Error: ${err.message}`;
+        }
+    };
+
+    const zeroMotor = (axis) => {
+        if (confirm(`Is ${axis} at its end stop on the "-" side? The travel limits are counted from here.`)) {
+            motor(`zero=${axis}`);
         }
     };
 
@@ -95,6 +131,41 @@
         {#if copyMessage}<span>{copyMessage}</span>{/if}
     </label>
 </div>
+
+{#if stats && stats.light != null}
+    <div class="group">
+        <button type="button" onclick={toggleLight}>{stats.light ? "Turn white light off" : "Turn white light on"}</button>
+        {#if lightMessage}<span>{lightMessage}</span>{/if}
+    </div>
+{/if}
+
+{#if stats && stats.dark != null}
+    <div class="group">
+        Light sensor: {stats.dark ? "dark" : "bright"}
+    </div>
+{/if}
+
+{#if stats && stats.motors}
+    <div class="group">
+        {#each [["pan", "Pan"], ["tilt", "Tilt"]] as [axis, label]}
+            <div>
+                {label}:
+                <button type="button" onclick={() => motor(`${axis}=-32`)}>- -</button>
+                <button type="button" onclick={() => motor(`${axis}=-8`)}>-</button>
+                <button type="button" onclick={() => motor(`${axis}=8`)}>+</button>
+                <button type="button" onclick={() => motor(`${axis}=32`)}>+ +</button>
+                <button type="button" onclick={() => zeroMotor(axis)}>Set zero</button>
+                {#if stats.motors[axis].zeroed}
+                    <span>{stats.motors[axis].position} of {stats.motors[axis].range}</span>
+                {:else}
+                    <span>no limits yet: press "-" until the picture stops moving, then "Set zero"</span>
+                {/if}
+            </div>
+        {/each}
+        <button type="button" onclick={() => motor("stop=1")}>Stop</button>
+        {#if motorMessage}<span>{motorMessage}</span>{/if}
+    </div>
+{/if}
 
 {#if stats}
     <div class="group mono">
