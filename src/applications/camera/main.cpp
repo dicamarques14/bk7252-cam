@@ -4,6 +4,7 @@
 #include "board.h"
 #include "platform/stdio.h"
 #include "platform/panic.h"
+#include "platform/init.h"
 #include "hardware/deep_sleep.h"
 #include "hardware/gpio.h"
 #include "hardware/sctrl.h"
@@ -82,10 +83,28 @@ static __dead2 void vTaskShell(void *pvParams) {
 
 RINGBUF_DECLARE(stdio_tx, 1024);
 
+#ifdef BOOT_WATCHDOG_MS
+static_assert(BOOT_WATCHDOG_MS <= UINT16_MAX);
+
+static void boot_watchdog_start() {
+    wdt_down();
+    wdt_set(BOOT_WATCHDOG_MS);
+    wdt_up();
+}
+PREINIT_AT(boot_watchdog_start, 01);
+#endif
+
 int main() {
+#ifdef BOARD_OUTPUT_LOW_PINS
+    static constexpr gpio_num_t low_pins[] = BOARD_OUTPUT_LOW_PINS;
+    // The configuration write also clears the output level.
+    for (const gpio_num_t pin : low_pins) gpio_config(pin, GPIO_OUT);
+#endif
     trng_enable();
+#ifndef BOOT_WATCHDOG_MS
     wdt_down();
     wdt_set(2000);
+#endif
 
     setvbuf(stdout, nullptr, _IONBF, 0);
     platform_stdio_init();
