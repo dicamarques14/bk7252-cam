@@ -36,6 +36,9 @@ typedef struct http_response http_response_t;
 // the client is gone or too slow. Only for the request a handler was called with.
 int http_request_read_body(const http_request_t *request, void *buf, size_t size);
 
+// Like http_request_read_body(), but returns as soon as there is anything, so it may read fewer bytes than asked for.
+int http_request_read_some(const http_request_t *request, void *buf, size_t size);
+
 // Runs on a worker's stack and holds that worker until it returns, so a handler
 // that streams occupies one worker for as long as the stream lasts. When it
 // returns without sending anything, the server answers 500.

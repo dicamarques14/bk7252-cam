@@ -8,7 +8,7 @@
 
 constexpr uint32_t MIC_SAMPLE_RATE = 8000;
 
-// Returns false, leaving nothing on, when there is no memory or no DMA channel.
+// Returns false, leaving nothing on, when the speaker is in use, or there is no memory or no DMA channel.
 bool mic_start();
 void mic_stop();
 

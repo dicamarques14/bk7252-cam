@@ -9,6 +9,7 @@ add_executable(
         keys.cpp
         status_led.cpp
         mic.cpp
+        speaker.cpp
         camera_source.cpp
         onvif.cpp
         rtp_jpeg.cpp

@@ -47,6 +47,7 @@ const response_stats = () => {
     return {
         sensor: 'hi704',
         running: true,
+        speaker: true,
         camera_frames: Math.floor(elapsed_ms / 100),
         camera_lost: 0,
         frame_bytes: 38000 + Math.floor(Math.random() * 6000),
@@ -92,6 +93,16 @@ const mockDevice = () => ({
             res.setHeader("Content-Type", "application/json")
             res.end(JSON.stringify(response_stats()))
         })
+
+        for (const path of ["/beep", "/sound"]) {
+            server.middlewares.use(path, (req, res, next) => {
+                if (req.method !== "PUT") return next()
+
+                req.resume()
+                res.setHeader("Content-Type", "application/json")
+                setTimeout(() => res.end(JSON.stringify({success: true})), 1000)
+            })
+        }
 
         server.middlewares.use("/settings.json", (req, res) => {
             res.setHeader("Content-Type", "application/json")

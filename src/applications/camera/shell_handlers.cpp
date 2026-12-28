@@ -1,6 +1,8 @@
 #include "shell_handlers.h"
 #include <stdio.h>
 
+#include "board.h"
+
 #include "shell/commands_common.h"
 #include "shell/commands_platform.h"
 #include "shell/commands_freertos.h"
@@ -8,9 +10,11 @@
 #include "shell/commands_wifi.h"
 #include "shell/commands_telnet.h"
 #include "shell/commands_flash_kv.h"
+#include "shell/Parser.h"
 #include "shell/Shell.h"
 #include "app/config.h"
 #include "app/main_task.h"
+#include "app/speaker.h"
 #include "app/version.h"
 
 
@@ -36,6 +40,22 @@ static int command_config_reset(__unused int argc, __unused const char *argv[]) 
     return 0;
 }
 
+#ifdef SPEAKER_AMP_PIN
+static int command_beep(const int argc, const char *argv[]) {
+    const int hz = argc > 1 ? take_int(argv[1]).ok_or(0) : 1000;
+    const int ms = argc > 2 ? take_int(argv[2]).ok_or(0) : 300;
+    if (hz < 50 || hz > 3500 || ms < 1 || ms > 5000) {
+        printf("Usage: beep [hz 50-3500] [ms 1-5000]\r\n");
+        return 1;
+    }
+    if (!speaker_beep(hz, ms)) {
+        printf("the speaker is busy or did not start\r\n");
+        return 1;
+    }
+    return 0;
+}
+#endif // SPEAKER_AMP_PIN
+
 const Shell::Handler shell_handlers[] = {
     {"help", help, "list the commands"},
     {"version", version, "print firmware version"},
@@ -60,6 +80,9 @@ const Shell::Handler shell_handlers[] = {
     {"i2c", command_i2c, "I2C control; see i2c --help"},
     {"gpio", command_gpio, "GPIO control; run gpio for usage"},
     {"cpu_speed", command_cpu_speed, nullptr},
+#ifdef SPEAKER_AMP_PIN
+    {"beep", command_beep, "play a tone: [hz] [ms]"},
+#endif
     // required at the end
     {nullptr, nullptr, nullptr},
 };

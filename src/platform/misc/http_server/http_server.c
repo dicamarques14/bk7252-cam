@@ -309,7 +309,7 @@ static int parse_request_line(char *buf, size_t kept, bool truncated, http_reque
     return 0;
 }
 
-int http_request_read_body(const http_request_t *request, void *buf, size_t size) {
+static int read_body(const http_request_t *request, void *buf, size_t size, bool some) {
     struct http_conn *conn = (struct http_conn *)request;
     uint8_t          *out  = buf;
     size_t            done = 0;
@@ -332,9 +332,18 @@ int http_request_read_body(const http_request_t *request, void *buf, size_t size
 
         done += got;
         conn->body_left -= (uint32_t)got;
+        if (some) break;
     }
 
     return (int)done;
+}
+
+int http_request_read_body(const http_request_t *request, void *buf, size_t size) {
+    return read_body(request, buf, size, false);
+}
+
+int http_request_read_some(const http_request_t *request, void *buf, size_t size) {
+    return read_body(request, buf, size, true);
 }
 
 static void serve(const struct http_server *server, int fd) {
