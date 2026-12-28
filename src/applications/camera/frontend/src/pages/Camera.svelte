@@ -15,6 +15,10 @@
 
     let copyMessage = null;
     let irMessage = null;
+    let lightMessage = null;
+    let motorMessage = null;
+    let soundMessage = null;
+    let playing = false;
 
     const onStreamError = () => {
         streamFailed = true;
@@ -55,6 +59,78 @@
             console.error(err.message);
             irMessage = `Error: ${err.message}`;
         }
+    };
+
+    const put = async (url, body) => {
+        const response = await fetch(url, {method: "PUT", body});
+        if (!response.ok) throw new Error(await response.text());
+        return response.json();
+    };
+
+    const toggleLight = async () => {
+        lightMessage = null;
+        try {
+            const {light} = await put(`/light?on=${stats.light ? 0 : 1}`);
+            stats = {...stats, light};
+        } catch (err) {
+            console.error(err.message);
+            lightMessage = `Error: ${err.message}`;
+        }
+    };
+
+    const motor = async (query) => {
+        motorMessage = null;
+        try {
+            const motors = await put(`/motor?${query}`);
+            stats = {...stats, motors};
+        } catch (err) {
+            console.error(err.message);
+            motorMessage = `Error: ${err.message}`;
+        }
+    };
+
+    const zeroMotor = (axis) => {
+        if (confirm(`Is ${axis} at its end stop on the "-" side? The travel limits are counted from here.`)) {
+            motor(`zero=${axis}`);
+        }
+    };
+
+    // What the camera plays: signed 16-bit samples, 8 kHz mono, at most 30 s.
+    const SOUND_RATE = 8000;
+    const SOUND_SECONDS = 30;
+
+    const toSamples = async (file) => {
+        // Decoding also converts the sound to the rate of the context.
+        const context = new OfflineAudioContext(1, 1, SOUND_RATE);
+        const sound = await context.decodeAudioData(await file.arrayBuffer());
+        const channels = Array.from({length: sound.numberOfChannels}, (_, i) => sound.getChannelData(i));
+        const samples = new DataView(new ArrayBuffer(Math.min(sound.length, SOUND_RATE * SOUND_SECONDS) * 2));
+        for (let i = 0; i < samples.byteLength / 2; i++) {
+            const value = channels.reduce((sum, channel) => sum + channel[i], 0) / channels.length;
+            samples.setInt16(i * 2, Math.max(-1, Math.min(1, value)) * 32767, true);
+        }
+        return samples.buffer;
+    };
+
+    const play = async (send) => {
+        soundMessage = null;
+        playing = true;
+        try {
+            await send();
+        } catch (err) {
+            console.error(err.message);
+            soundMessage = `Error: ${err.message}`;
+        }
+        playing = false;
+    };
+
+    const beep = () => play(() => put("/beep"));
+
+    const playFile = (event) => {
+        const input = event.currentTarget;
+        const file = input.files[0];
+        input.value = ""; // so the same file can be picked again
+        if (file) play(async () => put("/sound", await toSamples(file)));
     };
 
     onMount(() => {
@@ -114,6 +190,44 @@
     <div class="group">
         <button type="button" onclick={toggleIr}>{stats.ir ? "Turn IR light off" : "Turn IR light on"}</button>
         {#if irMessage}<span>{irMessage}</span>{/if}
+    </div>
+{/if}
+
+{#if stats && stats.light != null}
+    <div class="group">
+        <button type="button" onclick={toggleLight}>{stats.light ? "Turn white light off" : "Turn white light on"}</button>
+        {#if lightMessage}<span>{lightMessage}</span>{/if}
+    </div>
+{/if}
+
+{#if stats && stats.motors}
+    <div class="group">
+        {#each [["pan", "Pan"], ["tilt", "Tilt"]] as [axis, label]}
+            <div>
+                {label}:
+                <button type="button" onclick={() => motor(`${axis}=-32`)}>- -</button>
+                <button type="button" onclick={() => motor(`${axis}=-8`)}>-</button>
+                <button type="button" onclick={() => motor(`${axis}=8`)}>+</button>
+                <button type="button" onclick={() => motor(`${axis}=32`)}>+ +</button>
+                <button type="button" onclick={() => zeroMotor(axis)}>Set zero</button>
+                {#if stats.motors[axis].zeroed}
+                    <span>{stats.motors[axis].position} of {stats.motors[axis].range}</span>
+                {:else}
+                    <span>no limits yet: press "-" until the picture stops moving, then "Set zero"</span>
+                {/if}
+            </div>
+        {/each}
+        <button type="button" onclick={() => motor("stop=1")}>Stop</button>
+        {#if motorMessage}<span>{motorMessage}</span>{/if}
+    </div>
+{/if}
+
+{#if stats && stats.speaker}
+    <div class="group">
+        <button type="button" onclick={beep} disabled={playing}>Beep</button>
+        <label>Play a sound file (up to 30 s): <input type="file" accept="audio/*" onchange={playFile} disabled={playing}></label>
+        {#if playing}<span>Playing...</span>{/if}
+        {#if soundMessage}<span>{soundMessage}</span>{/if}
     </div>
 {/if}
 

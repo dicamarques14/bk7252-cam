@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "FreeRTOS.h"
@@ -23,8 +24,11 @@
 #include "app/onvif.h"
 #include "app/ota.h"
 #include "app/main_task.h"
+#include "app/motors.h"
 #include "app/power.h"
+#include "app/speaker.h"
 #include "app/version.h"
+#include "app/white_led.h"
 #include "hardware/wdt.h"
 #include "wifi/ap.h"
 #include "wifi/scan.h"
@@ -341,6 +345,148 @@ static void serve_ir(const http_request_t *request, http_response_t *response, _
 #define IR_STATE "null"
 #endif // FLASHLIGHT_PIN
 
+#ifdef WHITE_LED_PIN
+#define LIGHT_STATE (white_led_is_on() ? "true" : "false")
+
+// PUT /light?on=1 or /light?on=0
+static void serve_light(const http_request_t *request, http_response_t *response, __unused void *user) {
+    const bool on = strcmp(request->query, "on=1") == 0;
+    if (!on && strcmp(request->query, "on=0") != 0) {
+        respond_error(response, 400, "on=0 or on=1 expected");
+        return;
+    }
+    white_led_set(on);
+
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, on ? "{\"light\": true}" : "{\"light\": false}");
+}
+#else
+#define LIGHT_STATE "null"
+#endif // WHITE_LED_PIN
+
+// The state of the motors as a JSON object, or "null" on a board without them.
+struct MotorsText {
+    char text[176];
+};
+
+static MotorsText format_motors() {
+    MotorsText out;
+#ifdef MOTOR_PAN_PINS
+    const MotorState state = motor_state();
+    const auto      &pan   = state.axes[static_cast<int>(MotorAxis::Pan)];
+    const auto      &tilt  = state.axes[static_cast<int>(MotorAxis::Tilt)];
+    snprintf(out.text, sizeof(out.text),
+             "{\"moving\": %s, \"pan\": {\"position\": %d, \"range\": %d, \"zeroed\": %s}, "
+             "\"tilt\": {\"position\": %d, \"range\": %d, \"zeroed\": %s}}",
+             state.moving ? "true" : "false", pan.position, pan.range, pan.zeroed ? "true" : "false", tilt.position,
+             tilt.range, tilt.zeroed ? "true" : "false");
+#else
+    snprintf(out.text, sizeof(out.text), "null");
+#endif
+    return out;
+}
+
+#ifdef MOTOR_PAN_PINS
+// PUT /motor?pan=N or ?tilt=N moves by N cycles, negative for the other way; ?stop=1 stops; ?zero=pan or ?zero=tilt
+// declares the present position to be the end stop on the negative side. Answers without waiting for the move.
+static void serve_motor(const http_request_t *request, http_response_t *response, __unused void *user) {
+    const char *query = request->query;
+
+    if (strcmp(query, "stop=1") == 0) {
+        motor_stop();
+    } else if (strcmp(query, "zero=pan") == 0 || strcmp(query, "zero=tilt") == 0) {
+        if (!motor_set_zero(strcmp(query, "zero=pan") == 0 ? MotorAxis::Pan : MotorAxis::Tilt)) {
+            respond_error(response, 503, "a motor is moving");
+            return;
+        }
+    } else {
+        const bool  pan   = strncmp(query, "pan=", 4) == 0;
+        const char *value = pan ? query + 4 : strncmp(query, "tilt=", 5) == 0 ? query + 5 : "";
+        char       *end;
+        const long  cycles = strtol(value, &end, 10);
+        if (end == value || *end != '\0') {
+            respond_error(response, 400, "pan=N, tilt=N, stop=1, zero=pan or zero=tilt expected");
+            return;
+        }
+        motor_move(pan ? MotorAxis::Pan : MotorAxis::Tilt, static_cast<int>(cycles));
+    }
+
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, format_motors().text);
+}
+#endif // MOTOR_PAN_PINS
+
+#ifdef SPEAKER_AMP_PIN
+#define SPEAKER_STATE "true"
+
+// PUT /beep. Answers when the tone has ended.
+static void serve_beep(__unused const http_request_t *request, http_response_t *response, __unused void *user) {
+    if (!speaker_beep(1000, 300)) {
+        respond_error(response, 503, "the speaker is busy or did not start");
+        return;
+    }
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, "{\"success\": true}");
+}
+
+// A sound holds a worker while it plays.
+#define SOUND_SECONDS_MAX 30
+#define SOUND_GRACE_MS    5000
+#define SOUND_BYTES_MAX   (SOUND_SECONDS_MAX * SPEAKER_SAMPLE_RATE * sizeof(int16_t))
+
+// PUT /sound with raw samples in the body: signed 16-bit little-endian, 8 kHz, mono. They are played while they
+// arrive, so nothing is stored. Answers when the sound has ended. A client that takes longer than the sound lasts plus
+// SOUND_GRACE_MS is cut off.
+static void serve_sound(const http_request_t *request, http_response_t *response, __unused void *user) {
+    if (request->content_length == 0 || request->content_length % sizeof(int16_t) != 0) {
+        respond_error(response, 400, "16-bit samples expected");
+        return;
+    }
+    if (request->content_length > SOUND_BYTES_MAX) {
+        respond_error(response, 413, "sound too long");
+        return;
+    }
+    if (!speaker_start()) {
+        respond_error(response, 503, "the speaker is busy or did not start");
+        return;
+    }
+
+    const uint32_t   duration_ms = request->content_length / sizeof(int16_t) / (SPEAKER_SAMPLE_RATE / 1000);
+    const TickType_t limit       = pdMS_TO_TICKS(duration_ms + SOUND_GRACE_MS);
+    const TickType_t started     = xTaskGetTickCount();
+
+    int16_t  samples[160];
+    auto    *bytes = reinterpret_cast<uint8_t *>(samples);
+    uint32_t left  = request->content_length;
+    size_t   have  = 0; // bytes in samples
+    bool     ok    = true;
+    while (left > 0 && ok) {
+        // Takes what has arrived, so that a slow client cannot keep this from looking at the time.
+        const int got = http_request_read_some(request, bytes + have, sizeof(samples) - have);
+        if (got <= 0 || xTaskGetTickCount() - started > limit) {
+            ok = false;
+            break;
+        }
+        left -= got;
+        have += got;
+
+        ok = speaker_write(samples, have / sizeof(int16_t));
+        if (have % sizeof(int16_t)) bytes[0] = bytes[have - 1];
+        have %= sizeof(int16_t);
+    }
+    speaker_stop();
+
+    if (!ok) {
+        respond_error(response, 500, "the sound was cut off");
+        return;
+    }
+    http_response_set_content_type(response, "application/json");
+    http_respond_string(response, "{\"success\": true}");
+}
+#else
+#define SPEAKER_STATE "false"
+#endif // SPEAKER_AMP_PIN
+
 // Who holds the camera and how the stream goes. The counts are since the camera was opened.
 static void serve_stats(__unused const http_request_t *request, http_response_t *response, __unused void *user) {
     ViewerInfo   viewers[CAMERA_VIEWERS_MAX];
@@ -351,12 +497,13 @@ static void serve_stats(__unused const http_request_t *request, http_response_t 
     camera_stats_t stats;
     camera_get_stats(&stats);
 
-    char   buf[640];
+    char   buf[864];
     size_t used = static_cast<size_t>(
         snprintf(buf, sizeof(buf),
-                 "{\"sensor\": %s, \"running\": %s, \"ir\": %s, \"camera_frames\": %lu, \"camera_lost\": %lu, "
-                 "\"frame_bytes\": %lu, \"viewers\": [",
+                 "{\"sensor\": %s, \"running\": %s, \"ir\": %s, \"light\": %s, \"motors\": %s, \"speaker\": %s, "
+                 "\"camera_frames\": %lu, \"camera_lost\": %lu, \"frame_bytes\": %lu, \"viewers\": [",
                  quoted_or_null(camera_source_sensor()).text, running ? "true" : "false", IR_STATE,
+                 LIGHT_STATE, format_motors().text, SPEAKER_STATE,
                  static_cast<unsigned long>(stats.frames), static_cast<unsigned long>(stats.frames_lost),
                  static_cast<unsigned long>(stats.last_frame_bytes)));
 
@@ -566,8 +713,8 @@ void camera_web_start() {
         {"GET", "/join", serve_app, nullptr},
         // api
         {"GET", "/settings.json", serve_settings_get, nullptr},
-        // A PUT where a request can switch on the microphone or the IR light, or cut the camera off: a browser lets any
-        // web page send a POST here, but not a PUT.
+        // A PUT where a request can switch on the microphone, a light, a motor or the speaker, or cut the camera off: a
+        // browser lets any web page send a POST here, but not a PUT.
         {"PUT", "/settings", serve_settings_put, nullptr},
         {"GET", "/system.json", serve_system_info, nullptr},
         {"GET", "/scan.json", serve_scan, nullptr},
@@ -586,6 +733,16 @@ void camera_web_start() {
 #ifdef FLASHLIGHT_PIN
         {"PUT", "/ir", serve_ir, nullptr},
 #endif
+#ifdef WHITE_LED_PIN
+        {"PUT", "/light", serve_light, nullptr},
+#endif
+#ifdef MOTOR_PAN_PINS
+        {"PUT", "/motor", serve_motor, nullptr},
+#endif
+#ifdef SPEAKER_AMP_PIN
+        {"PUT", "/beep", serve_beep, nullptr},
+        {"PUT", "/sound", serve_sound, nullptr},
+#endif
         // onvif
         {"POST", "/onvif/device_service", onvif_service, nullptr},
         {"POST", "/onvif/media_service", onvif_service, nullptr},
@@ -596,7 +753,7 @@ void camera_web_start() {
     constexpr http_server_config_t config = {
         .port        = HTTP_PORT,
         .workers     = HTTP_WORKERS,
-        .stack_words = (configMINIMAL_STACK_SIZE * 6),
+        .stack_words = (configMINIMAL_STACK_SIZE * 8),
         .handler     = http_default_handler,
         .user        = const_cast<http_route_t *>(routes),
     };

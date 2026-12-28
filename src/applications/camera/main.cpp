@@ -4,7 +4,9 @@
 #include "board.h"
 #include "platform/stdio.h"
 #include "platform/panic.h"
+#include "platform/init.h"
 #include "hardware/deep_sleep.h"
+#include "hardware/gpio.h"
 #include "hardware/sctrl.h"
 #include "hardware/wdt.h"
 #include "hardware/random.h"
@@ -14,7 +16,9 @@
 #include "app/main_task.h"
 #include "app/ir_led.h"
 #include "app/keys.h"
+#include "app/motors.h"
 #include "app/status_led.h"
+#include "app/white_led.h"
 #include "shell_handlers.h"
 #include "app/version.h"
 
@@ -79,10 +83,28 @@ static __dead2 void vTaskShell(void *pvParams) {
 
 RINGBUF_DECLARE(stdio_tx, 1024);
 
+#ifdef BOOT_WATCHDOG_MS
+static_assert(BOOT_WATCHDOG_MS <= UINT16_MAX);
+
+static void boot_watchdog_start() {
+    wdt_down();
+    wdt_set(BOOT_WATCHDOG_MS);
+    wdt_up();
+}
+PREINIT_AT(boot_watchdog_start, 01);
+#endif
+
 int main() {
+#ifdef BOARD_OUTPUT_LOW_PINS
+    static constexpr gpio_num_t low_pins[] = BOARD_OUTPUT_LOW_PINS;
+    // The configuration write also clears the output level.
+    for (const gpio_num_t pin : low_pins) gpio_config(pin, GPIO_OUT);
+#endif
     trng_enable();
+#ifndef BOOT_WATCHDOG_MS
     wdt_down();
     wdt_set(2000);
+#endif
 
     setvbuf(stdout, nullptr, _IONBF, 0);
     platform_stdio_init();
@@ -97,6 +119,7 @@ int main() {
     sctrl_vddram_enable(VDDRAM_HOLD_VOLT);
 #endif
     ir_led_init();
+    white_led_init();
 
     busy_wait_ms(10);
 
@@ -120,6 +143,7 @@ int main() {
     main_task_start();
     status_led_start();
     keys_start();
+    motors_start();
 
     // clang-format off
     xTaskCreateStatic(
