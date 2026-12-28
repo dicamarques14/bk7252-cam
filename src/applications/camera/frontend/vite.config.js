@@ -57,6 +57,7 @@ const response_stats = () => {
 const response_controls = {
     ir: false,
     light: false,
+    dark: false,
     motors: {
         moving: false,
         pan: {position: 0, range: 508, zeroed: false},

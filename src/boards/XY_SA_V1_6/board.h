@@ -24,6 +24,8 @@
 #define FLASHLIGHT_PIN_INVERTED (0)
 #define WHITE_LED_PIN           (23)
 #define WHITE_LED_PIN_INVERTED  (0)
+// Light sensor, a digital input without a pull, as in the stock firmware. 1 = dark; the polarity is inferred.
+#define LIGHT_SENSOR_PIN        (22)
 // Enable of the 8002A amplifier, active high. The sound comes from the DAC of the chip.
 #define SPEAKER_AMP_PIN         (10)
 // Microphone: ctrl8 with bit 14 set, unlike the default of audio.c, and a digital gain above 0 dB (0x2D).

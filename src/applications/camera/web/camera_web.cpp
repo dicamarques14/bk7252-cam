@@ -29,6 +29,7 @@
 #include "app/speaker.h"
 #include "app/version.h"
 #include "app/white_led.h"
+#include "hardware/gpio.h"
 #include "hardware/wdt.h"
 #include "wifi/ap.h"
 #include "wifi/scan.h"
@@ -364,6 +365,12 @@ static void serve_light(const http_request_t *request, http_response_t *response
 #define LIGHT_STATE "null"
 #endif // WHITE_LED_PIN
 
+#ifdef LIGHT_SENSOR_PIN
+#define DARK_STATE (gpio_get(LIGHT_SENSOR_PIN) ? "true" : "false")
+#else
+#define DARK_STATE "null"
+#endif // LIGHT_SENSOR_PIN
+
 // The state of the motors as a JSON object, or "null" on a board without them.
 struct MotorsText {
     char text[176];
@@ -497,13 +504,13 @@ static void serve_stats(__unused const http_request_t *request, http_response_t 
     camera_stats_t stats;
     camera_get_stats(&stats);
 
-    char   buf[864];
+    char   buf[896];
     size_t used = static_cast<size_t>(
         snprintf(buf, sizeof(buf),
-                 "{\"sensor\": %s, \"running\": %s, \"ir\": %s, \"light\": %s, \"motors\": %s, \"speaker\": %s, "
+                 "{\"sensor\": %s, \"running\": %s, \"ir\": %s, \"light\": %s, \"dark\": %s, \"motors\": %s, \"speaker\": %s, "
                  "\"camera_frames\": %lu, \"camera_lost\": %lu, \"frame_bytes\": %lu, \"viewers\": [",
                  quoted_or_null(camera_source_sensor()).text, running ? "true" : "false", IR_STATE,
-                 LIGHT_STATE, format_motors().text, SPEAKER_STATE,
+                 LIGHT_STATE, DARK_STATE, format_motors().text, SPEAKER_STATE,
                  static_cast<unsigned long>(stats.frames), static_cast<unsigned long>(stats.frames_lost),
                  static_cast<unsigned long>(stats.last_frame_bytes)));
 

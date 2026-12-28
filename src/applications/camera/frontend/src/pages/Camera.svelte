@@ -200,6 +200,12 @@
     </div>
 {/if}
 
+{#if stats && stats.dark != null}
+    <div class="group">
+        Light sensor: {stats.dark ? "dark" : "bright"}
+    </div>
+{/if}
+
 {#if stats && stats.motors}
     <div class="group">
         {#each [["pan", "Pan"], ["tilt", "Tilt"]] as [axis, label]}

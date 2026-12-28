@@ -120,6 +120,9 @@ int main() {
 #endif
     ir_led_init();
     white_led_init();
+#ifdef LIGHT_SENSOR_PIN
+    gpio_config(LIGHT_SENSOR_PIN, GPIO_IN);
+#endif
 
     busy_wait_ms(10);
 
