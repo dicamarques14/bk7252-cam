@@ -1,16 +1,19 @@
 # BK7252 Camera Firmware
 
-Alternative firmware for cameras built on the BK7252U chip (the "A9" mini camera module), written
-without the vendor SDK. Work in progress.
+Alternative firmware for cameras built on the BK7252U chip (the "A9" mini camera module and a lightbulb
+pan/tilt camera), written without the vendor SDK. Work in progress.
 
 After flashing, the camera starts its own Wi-Fi network named `Beken-xxxxxx` (open, no password).
 Connect to it and open <http://192.168.4.1/> in a browser. The page has three tabs:
 
 - **Settings** (opens first) — the camera name, its own network (on/off and name), the Wi-Fi network
   it should join (on/off, name and password), the telnet console and the LED. The camera's MAC
-  address is shown here.
-- **Camera** — live video.
-- **System** — firmware version, reboot, reset the settings.
+  address is shown here. The frame rate limit of the web stream and the microphone (off by default)
+  are also set here.
+- **Camera** — live video, and controls for what the board has: IR light, white light, pan and tilt
+  motors, speaker, light sensor.
+- **System** — firmware version, reboot, reset the settings, firmware update, and power off on boards
+  with a power button.
 
 The video is also served over RTSP at `rtsp://<camera address>/`, carried over TCP or UDP, for
 example `ffplay rtsp://192.168.4.1/`. Several viewers can watch at the same time, for example a
@@ -28,6 +31,7 @@ browser and a player, but only one of them over RTSP.
   | `A9_20211124` | `20211124` | UART1 |
   | `HB6_V1_0D211115` | `HB6 / V1.0D211115` | UART1 |
   | `A9_CUS2` | `A9_CUS2-V1.0` | UART1 |
+  | `XY_SA_V1_6` | `XY-SA_V1.6` | UART2 |
 
   Supported camera sensors: HI704, GC0309, GC0310, GC0311, GC0329.
 - A 3.3 V USB–UART adapter connected to the console UART of the board (TX, RX, GND).
@@ -43,7 +47,8 @@ browser and a player, but only one of them over RTSP.
 
 The camera keeps its factory bootloader, and flashing replaces only the application. The new
 firmware also keeps its settings in the last 4 KB of the first 2 MB of flash (`0x1FF000`), where the
-factory firmware may have its own data. So back up the whole flash too, not only the application.
+factory firmware may have its own data. On `XY_SA_V1_6` they are at `0x140000` instead, which the factory
+firmware leaves blank. So back up the whole flash too, not only the application.
 
 ---
 
@@ -69,6 +74,37 @@ tools/flasher/uartprogram --port <port> --segment app camera-<board>-<version>_c
 
 **3. Open the camera's Wi-Fi network** `Beken-xxxxxx` and go to <http://192.168.4.1/>. The video is
 on the **Camera** tab.
+
+### Lightbulb camera (`XY_SA_V1_6`)
+
+**Never connect the UART adapter while the camera is on mains power.** Unplug it from the lamp socket,
+disconnect the two-wire plug of the lamp base from `5V` / `GND` on the board, and power the board from a
+5 V supply there. The console is on the `DEBUG` holes: `G` is GND, `T` goes to RX of the adapter and `R`
+to TX.
+
+- **Motors:** the position is not known after a start. Press "-" until the picture stops moving, then
+  "Set zero", for pan and for tilt. From then on the camera stays inside its travel. Until then every
+  move is short.
+- **Speaker:** the Camera tab plays a tone or a sound file of up to 30 s. It cannot run at the same time
+  as the microphone, which is almost silent on this board.
+- **Light sensor:** shown as dark or bright. It does not switch the lights.
+- The white light, the IR light and the button have not been checked on this board. The SD card is not
+  supported.
+
+### Updating over Wi-Fi
+
+`A9_CUS2` and `XY_SA_V1_6` can also be updated from the **System** tab while they have their factory
+bootloader. The file is a `.rbl` package, made from the `camera.bin` of your own
+[build](docs/development.md#build), not from the `_crc.bin` image:
+
+```sh
+pip install pycryptodome
+tools/ota_pack.py --board XY_SA_V1_6 build/src/applications/camera/camera.bin
+```
+
+The first installation still needs the UART. There is no password: anyone connected to the camera's network
+can update it. On `XY_SA_V1_6` an update also overwrites the file system of the factory firmware, so keep
+the full backup. Details are in [`docs/vendor_ota.md`](docs/vendor_ota.md).
 
 ### Going back to the factory firmware
 
