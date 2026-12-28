@@ -37,7 +37,8 @@
 #define MOTOR_PAN_PINS   {2, 4, 3, 5}
 #define MOTOR_PAN_RANGE  (508)
 #define MOTOR_TILT_PINS  {26, 24, 18, 15}
-#define MOTOR_TILT_RANGE (184)
+// Real tilt end measured at 124 on the hardware.
+#define MOTOR_TILT_RANGE (128)
 
 #define CAMERA_POWER_METHOD      "VDDRAM"
 #define CAMERA_POWER_VDDRAM_VOLT SCTRL_VDDRAM_3V3
