@@ -2,7 +2,7 @@
 
 #include "platform/http_server.h"
 
-// Firmware update over the network, for the vendor bootloader of the A9_CUS2 board. The body of the PUT
+// Firmware update over the network, for the vendor bootloaders of A9_CUS2 and XY_SA_V1_6. The body of the PUT
 // is a package made by tools/ota_pack.py. It goes to the `download` partition, and the bootloader installs
 // it at the next boot; see "WiFi OTA" in docs/vendor_ota.md. No authentication, as everywhere else on the
 // camera.
