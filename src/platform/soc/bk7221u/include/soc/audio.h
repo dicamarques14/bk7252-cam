@@ -35,7 +35,20 @@ typedef volatile struct {
 
     uint32_t adc_config1;    // offset 0x14: high-pass filter coefficients
     uint32_t adc_config2;    // offset 0x18: high-pass filter coefficients
-    uint32_t dac_config[3];  // offsets 0x1C..0x24 (NOT INVESTIGATED)
+
+    union {
+        uint32_t v;
+        struct {
+            uint32_t reserved_0_15: 16; // [15:0]
+            uint32_t hpf2_bypass: 1;    // [16]    1 = second high-pass filter bypassed
+            uint32_t hpf1_bypass: 1;    // [17]    1 = first high-pass filter bypassed
+            uint32_t digital_gain: 6;   // [23:18] 0x2D = 0 dB
+            uint32_t reserved_24_31: 8; // [31:24]
+        };
+    } dac_config0; // offset 0x1C
+
+    uint32_t dac_config1;    // offset 0x20: high-pass filter coefficients
+    uint32_t dac_config2;    // offset 0x24: high-pass filter coefficients
     uint32_t fifo_config;    // offset 0x28: FIFO thresholds and interrupt enables
     uint32_t agc_config0;    // offset 0x2C (NOT INVESTIGATED)
     uint32_t agc_config1;    // offset 0x30 (NOT INVESTIGATED)
@@ -55,12 +68,13 @@ typedef volatile struct {
     uint32_t reserved_0x3c;  // offset 0x3C
     uint32_t reserved_0x40;  // offset 0x40
     uint32_t adc_fifo;       // offset 0x44: one sample pair per read, left [15:0], right [31:16]
-    uint32_t reserved_0x48[6]; // offsets 0x48..0x5C
+    uint32_t dac_fifo;       // offset 0x48: one sample pair per write, left [15:0], right [31:16]
+    uint32_t reserved_0x4c[5]; // offsets 0x4C..0x5C
 
     union {
         uint32_t v;
         struct {
-            uint32_t reserved_0: 1;     // [0]
+            uint32_t dac_manual_fracmod: 1; // [0] 1 = the DAC clock divider is set by hand instead of by dac_rate
             uint32_t manual_fracmod: 1; // [1]    1 = the ADC clock divider is set by hand instead of by adc_rate
             uint32_t reserved_2_31: 30; // [31:2]
         };

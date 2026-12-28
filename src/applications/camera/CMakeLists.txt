@@ -12,6 +12,7 @@ add_executable(
         battery.cpp
         power.cpp
         mic.cpp
+        speaker.cpp
         camera_source.cpp
         onvif.cpp
         ota.cpp
